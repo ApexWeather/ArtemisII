@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>APEX_WX · ARTEMIS II MISSION CONTROL</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:       #030810;
+    --surface:  #060d1a;
+    --panel:    #0a1525;
+    --border:   #102040;
+    --accent:   #00b4ff;
+    --accent2:  #ff6820;
+    --green:    #00ff88;
+    --warn:     #ffcc00;
+    --danger:   #ff3344;
+    --text:     #b8d4f8;
+    --muted:    #3a5878;
+    --glow-b:   0 0 20px rgba(0,180,255,0.4);
+    --glow-o:   0 0 20px rgba(255,104,32,0.5);
+    --glow-g:   0 0 12px rgba(0,255,136,0.4);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    overflow-x: hidden;
+  }
+
+  /* ── Scanline overlay ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* ══════════════════════════════
+     HEADER
+  ══════════════════════════════ */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    position: relative;
+    overflow: hidden;
+  }
+
+  header::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent), var(--accent2), var(--accent), transparent);
+    animation: scanH 4s linear infinite;
+  }
+
+  @keyframes scanH {
+    0%   { opacity: 0.3; }
+    50%  { opacity: 1; }
+    100% { opacity: 0.3; }
+  }
+
+  .header-left {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .brand {
+    font-family: 'Orbitron', monospace;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 4px;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  .mission-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 18px;
+    font-weight: 900;
+    letter-spacing: 3px;
+    color: var(--accent);
+    text-shadow: var(--glow-b);
+    text-transform: uppercase;
+    line-height: 1;
+  }
+
+  .mission-title span {
+    color: var(--accent2);
+    text-shadow: var(--glow-o);
+  }
+
+  .header-meta {
+    display: flex;
+    gap: 20px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .meta-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .meta-label {
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  .meta-value {
+    font-family: 'Orbitron', monospace;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--green);
+    text-shadow: var(--glow-g);
+    letter-spacing: 1px;
+  }
+
+  #mission-clock { font-family: 'Orbitron', monospace; font-size: 20px; font-weight: 900; color: var(--accent2); text-shadow: var(--glow-o); letter-spacing: 2px; }
+
+  .live-dot {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--danger);
+    font-family: 'Orbitron', monospace;
+    font-weight: 700;
+  }
+
+  .live-dot::before {
+    content: '';
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--danger);
+    box-shadow: 0 0 8px var(--danger);
+    animation: blink 1.2s ease-in-out infinite;
+  }
+
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+  /* ══════════════════════════════
+     LAUNCH STAGE TRACKER
+  ══════════════════════════════ */
+  .stage-bar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 20px;
+    overflow-x: auto;
+  }
+
+  .stage-bar::-webkit-scrollbar { height: 3px; background: var(--panel); }
+  .stage-bar::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 2px; }
+
+  .stage-inner {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    min-width: max-content;
+    position: relative;
+  }
+
+  .stage-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    position: relative;
+    cursor: pointer;
+    padding: 0 4px;
+  }
+
+  .stage-item + .stage-item::before {
+    content: '';
+    position: absolute;
+    left: -18px;
+    top: 10px;
+    width: 36px;
+    height: 2px;
+    background: var(--border);
+    z-index: 0;
+  }
+
+  .stage-item.done + .stage-item::before { background: var(--green); opacity: 0.6; }
+  .stage-item.active + .stage-item::before { background: linear-gradient(90deg, var(--accent), var(--border)); }
+
+  .stage-dot {
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    background: var(--panel);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 8px;
+    position: relative;
+    z-index: 1;
+    transition: all 0.3s;
+  }
+
+  .stage-item.done   .stage-dot { border-color: var(--green); background: rgba(0,255,136,0.15); color: var(--green); }
+  .stage-item.active .stage-dot { border-color: var(--accent); background: rgba(0,180,255,0.2); color: var(--accent); box-shadow: var(--glow-b); animation: pulseDot 1.8s ease-in-out infinite; }
+  .stage-item.upcoming .stage-dot { border-color: var(--muted); color: var(--muted); opacity: 0.5; }
+
+  @keyframes pulseDot {
+    0%,100% { box-shadow: 0 0 8px rgba(0,180,255,0.4); }
+    50%      { box-shadow: 0 0 20px rgba(0,180,255,0.8); }
+  }
+
+  .stage-name {
+    font-size: 8px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  .stage-item.done     .stage-name { color: var(--green); }
+  .stage-item.active   .stage-name { color: var(--accent); font-weight: bold; }
+  .stage-item.upcoming .stage-name { color: var(--muted); }
+
+  .stage-time {
+    font-size: 7px;
+    color: var(--muted);
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+  }
+
+  .stage-item.active .stage-time { color: var(--warn); }
+
+  /* ══════════════════════════════
+     AUDIO SWITCHBOARD
+  ══════════════════════════════ */
+  .audio-bar {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 7px 20px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .audio-label {
+    font-size: 9px;
+    letter-spacing: 3px;
+    color: var(--muted);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .audio-label span { color: var(--accent); }
+
+  .audio-btns {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .audio-btn {
+    padding: 4px 12px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+
+  .audio-btn:hover { border-color: var(--accent); color: var(--text); }
+
+  .audio-btn.active {
+    background: rgba(0,180,255,0.12);
+    border-color: var(--accent);
+    color: var(--accent);
+    box-shadow: var(--glow-b);
+  }
+
+  .audio-btn.mute-all {
+    border-color: var(--danger);
+    color: var(--danger);
+    opacity: 0.6;
+  }
+  .audio-btn.mute-all:hover, .audio-btn.mute-all.active {
+    background: rgba(255,51,68,0.12);
+    opacity: 1;
+    box-shadow: 0 0 12px rgba(255,51,68,0.3);
+  }
+
+  .vol-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .vol-label { font-size: 9px; letter-spacing: 2px; color: var(--muted); }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 80px; height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+  }
+
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: var(--glow-b);
+    cursor: pointer;
+  }
+
+  /* ══════════════════════════════
+     VIDEO GRID
+  ══════════════════════════════ */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    gap: 3px;
+    padding: 3px;
+    background: #020608;
+    flex: 1;
+  }
+
+  .feed {
+    position: relative;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    overflow: hidden;
+    aspect-ratio: 16/9;
+    transition: border-color 0.2s;
+  }
+
+  .feed.audio-active {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent), var(--glow-b);
+  }
+
+  .feed iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: none;
+    display: block;
+  }
+
+  .feed-label {
+    position: absolute;
+    top: 6px; left: 6px;
+    background: rgba(3,8,16,0.85);
+    border: 1px solid var(--border);
+    padding: 2px 8px;
+    font-size: 9px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--muted);
+    pointer-events: none;
+    z-index: 10;
+    backdrop-filter: blur(4px);
+    border-radius: 1px;
+    transition: all 0.2s;
+  }
+
+  .feed.audio-active .feed-label {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: rgba(0,180,255,0.12);
+  }
+
+  .feed-num {
+    position: absolute;
+    bottom: 6px; right: 8px;
+    font-family: 'Orbitron', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: rgba(255,255,255,0.08);
+    pointer-events: none;
+    z-index: 10;
+    user-select: none;
+  }
+
+  /* ══════════════════════════════
+     FOOTER
+  ══════════════════════════════ */
+  footer {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 5px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .ticker {
+    flex: 1;
+    overflow: hidden;
+    font-size: 9px;
+    letter-spacing: 1px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .ticker-inner {
+    display: inline-block;
+    animation: ticker 40s linear infinite;
+  }
+
+  @keyframes ticker {
+    0%   { transform: translateX(100vw); }
+    100% { transform: translateX(-100%); }
+  }
+
+  .footer-right {
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  /* ══════════════════════════════
+     LAYOUT WRAPPER
+  ══════════════════════════════ */
+  .wrapper {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
+  .grid-wrapper {
+    flex: 1;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* stage tooltip */
+  .stage-tooltip {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--panel);
+    border: 1px solid var(--accent);
+    padding: 6px 10px;
+    font-size: 9px;
+    letter-spacing: 1px;
+    color: var(--text);
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s;
+    z-index: 100;
+    border-radius: 2px;
+  }
+
+  .stage-item:hover .stage-tooltip { opacity: 1; }
+</style>
+</head>
+<body>
+
+<div class="wrapper">
+
+  <!-- ── HEADER ── -->
+  <header>
+    <div class="header-left">
+      <div class="brand">APEX_WX · GEORGETOWN TX</div>
+      <div class="mission-title">ARTEMIS <span>II</span> MISSION CONTROL</div>
+    </div>
+    <div class="header-meta">
+      <div class="meta-item">
+        <div class="meta-label">Status</div>
+        <div class="meta-value" id="status-val">T-MINUS</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Launch Window</div>
+        <div class="meta-value">18:24 EDT</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">LC-39B · KSC</div>
+        <div class="meta-value">FLORIDA</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Mission Clock</div>
+        <div id="mission-clock">T-00:00:00</div>
+      </div>
+      <div class="live-dot">LIVE</div>
+    </div>
+  </header>
+
+  <!-- ── LAUNCH STAGE TRACKER ── -->
+  <div class="stage-bar">
+    <div class="stage-inner" id="stage-track"></div>
+  </div>
+
+  <!-- ── AUDIO SWITCHBOARD ── -->
+  <div class="audio-bar">
+    <div class="audio-label">♬ AUDIO · <span>SELECT FEED</span></div>
+    <div class="audio-btns" id="audio-btns"></div>
+    <div class="vol-control">
+      <span class="vol-label">VOL</span>
+      <input type="range" id="vol-slider" min="0" max="100" value="80">
+      <span class="vol-label" id="vol-display">80%</span>
+    </div>
+  </div>
+
+  <!-- ── VIDEO GRID ── -->
+  <div class="grid-wrapper">
+    <div class="grid" id="feed-grid"></div>
+  </div>
+
+  <!-- ── FOOTER ── -->
+  <footer>
+    <div class="ticker">
+      <span class="ticker-inner">
+        ◈ ARTEMIS II · CREW: WISEMAN · GLOVER · KOCH · HANSEN &nbsp;&nbsp;◈&nbsp;&nbsp;
+        VEHICLE: SLS BLOCK 1 + ORION INTEGRITY &nbsp;&nbsp;◈&nbsp;&nbsp;
+        TARGET LIFTOFF: APRIL 1 2026 · 18:24 EDT &nbsp;&nbsp;◈&nbsp;&nbsp;
+        MISSION DURATION: ~10 DAYS &nbsp;&nbsp;◈&nbsp;&nbsp;
+        MAX DISTANCE: 252,800 MI FROM EARTH · NEW HUMAN DISTANCE RECORD &nbsp;&nbsp;◈&nbsp;&nbsp;
+        FIRST CREWED LUNAR MISSION SINCE APOLLO 17 · DECEMBER 1972 &nbsp;&nbsp;◈&nbsp;&nbsp;
+        SPLASHDOWN TARGET: PACIFIC OCEAN · APRIL 10 &nbsp;&nbsp;◈&nbsp;&nbsp;
+        ALL 6 FEEDS ACTIVE · USE AUDIO SWITCHBOARD TO SELECT COMMENTARY &nbsp;&nbsp;◈&nbsp;&nbsp;
+        APEX_WX · GEORGETOWN TX COMMAND CENTER &nbsp;&nbsp;◈&nbsp;&nbsp;
+      </span>
+    </div>
+    <div class="footer-right" id="footer-time">--:--:-- CDT</div>
+  </footer>
+
+</div>
+
+<script>
+// ════════════════════════════════════════
+//  FEED CONFIGURATION
+// ════════════════════════════════════════
+const FEEDS = [
+  { id: 'm3kR2KK8TEs', label: 'NASA Official' },
+  { id: 'QOsSRRBMNoc', label: 'Everyday Astronaut' },
+  { id: '4JFBCbb2Ulo', label: 'NASA KSC' },
+  { id: 'dfHcVxZv60o', label: 'NASASpaceflight' },
+  { id: 'h95gV32rJvw', label: 'ESA' },
+  { id: 'Jm8wRjD3xVA', label: 'Feed 6' },
+];
+
+// ════════════════════════════════════════
+//  LAUNCH STAGES
+// ════════════════════════════════════════
+const STAGES = [
+  { name: 'Power-Up',    time: 'L-43H',  state: 'done',     tip: 'Flight hardware powered, comms verified' },
+  { name: 'LOX Chilldown', time: 'L-11H', state: 'done',   tip: 'Core stage LOX lines cooled to cryo temps' },
+  { name: 'Slow Fill',   time: 'L-10H',  state: 'done',     tip: 'LH2 & LOX loaded at controlled rate' },
+  { name: 'Fast Fill',   time: 'L-9H',   state: 'done',     tip: 'Rapid cryo propellant loading' },
+  { name: 'LH2 Top-off', time: 'L-7H',   state: 'done',     tip: 'Topping LH2 after fast fill' },
+  { name: 'Replenish',   time: 'L-5H',   state: 'active',   tip: '⚡ ACTIVE — maintaining cryo levels pre-launch' },
+  { name: 'Crew Suit-Up', time: 'L-4H30M', state: 'upcoming', tip: 'Crew don Orion Crew Survival System suits' },
+  { name: 'Crew Walkout', time: 'L-4H',  state: 'upcoming', tip: 'Crew departs crew quarters for pad' },
+  { name: 'Crew Ingress', time: 'L-3H30M', state: 'upcoming', tip: 'Crew straps in aboard Orion Integrity' },
+  { name: 'Hatch Close', time: 'L-2H45M', state: 'upcoming', tip: 'Orion crew hatch sealed' },
+  { name: 'Terminal Count', time: 'L-10M', state: 'upcoming', tip: 'Final 10 min automated countdown' },
+  { name: 'Engine Start', time: 'L-7S',   state: 'upcoming', tip: 'RS-25 engines ignite and ramp to 100%' },
+  { name: 'LIFTOFF 🚀',  time: 'T+0:00', state: 'upcoming', tip: 'SLS clears the tower — GO ARTEMIS II!' },
+  { name: 'Max-Q',       time: 'T+1:06', state: 'upcoming', tip: 'Maximum aerodynamic pressure' },
+  { name: 'SRB Sep',     time: 'T+2:12', state: 'upcoming', tip: 'Solid rocket boosters jettisoned' },
+  { name: 'Core Sep',    time: 'T+8:17', state: 'upcoming', tip: 'Core stage separates, ICPS takes over' },
+  { name: 'Fairing Sep', time: 'T+8:45', state: 'upcoming', tip: 'Launch abort system and fairing jettisoned' },
+  { name: 'LEO Insert',  time: 'T+17M',  state: 'upcoming', tip: 'Orion in low Earth orbit' },
+  { name: 'TLI Burn',    time: 'T+25H',  state: 'upcoming', tip: 'Trans-lunar injection — outbound to Moon' },
+  { name: 'Lunar Flyby', time: 'MET 6D', state: 'upcoming', tip: 'Closest lunar approach — far side flyby' },
+  { name: 'Splashdown',  time: 'Apr 10', state: 'upcoming', tip: 'Pacific Ocean — mission complete' },
+];
+
+// ════════════════════════════════════════
+//  BUILD STAGE TRACKER
+// ════════════════════════════════════════
+function buildStages() {
+  const track = document.getElementById('stage-track');
+  STAGES.forEach((s, i) => {
+    const item = document.createElement('div');
+    item.className = `stage-item ${s.state}`;
+
+    const dot = document.createElement('div');
+    dot.className = 'stage-dot';
+    dot.innerHTML = s.state === 'done' ? '✓' : (s.state === 'active' ? '▶' : '○');
+
+    const name = document.createElement('div');
+    name.className = 'stage-name';
+    name.textContent = s.name;
+
+    const time = document.createElement('div');
+    time.className = 'stage-time';
+    time.textContent = s.time;
+
+    const tip = document.createElement('div');
+    tip.className = 'stage-tooltip';
+    tip.textContent = s.tip;
+
+    item.append(dot, name, time, tip);
+    track.appendChild(item);
+  });
+}
+
+// ════════════════════════════════════════
+//  YOUTUBE IFRAME API
+// ════════════════════════════════════════
+let players = {};
+let activeAudio = 0; // index of feed with audio on
+
+function buildGrid() {
+  const grid = document.getElementById('feed-grid');
+  const audioBtns = document.getElementById('audio-btns');
+
+  FEEDS.forEach((feed, i) => {
+    // Feed cell
+    const cell = document.createElement('div');
+    cell.className = 'feed' + (i === activeAudio ? ' audio-active' : '');
+    cell.id = `feed-cell-${i}`;
+
+    const label = document.createElement('div');
+    label.className = 'feed-label';
+    label.textContent = feed.label;
+
+    const num = document.createElement('div');
+    num.className = 'feed-num';
+    num.textContent = `F${i+1}`;
+
+    const iframeContainer = document.createElement('div');
+    iframeContainer.id = `yt-player-${i}`;
+    iframeContainer.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;';
+
+    cell.append(label, iframeContainer, num);
+    grid.appendChild(cell);
+
+    // Audio button
+    const btn = document.createElement('button');
+    btn.className = 'audio-btn' + (i === activeAudio ? ' active' : '');
+    btn.id = `audio-btn-${i}`;
+    btn.textContent = `F${i+1} · ${feed.label}`;
+    btn.onclick = () => switchAudio(i);
+    audioBtns.appendChild(btn);
+  });
+
+  // Mute all button
+  const muteBtn = document.createElement('button');
+  muteBtn.className = 'audio-btn mute-all';
+  muteBtn.id = 'mute-all-btn';
+  muteBtn.textContent = '⊘ MUTE ALL';
+  muteBtn.onclick = muteAll;
+  audioBtns.appendChild(muteBtn);
+}
+
+function onYouTubeIframeAPIReady() {
+  const vol = parseInt(document.getElementById('vol-slider').value);
+  FEEDS.forEach((feed, i) => {
+    players[i] = new YT.Player(`yt-player-${i}`, {
+      videoId: feed.id,
+      playerVars: {
+        autoplay: 1,
+        mute: i === activeAudio ? 0 : 1,
+        controls: 1,
+        rel: 0,
+        modestbranding: 1,
+        playsinline: 1,
+      },
+      events: {
+        onReady: (e) => {
+          if (i === activeAudio) {
+            e.target.unMute();
+            e.target.setVolume(vol);
+          } else {
+            e.target.mute();
+          }
+        }
+      }
+    });
+  });
+}
+
+function switchAudio(idx) {
+  const vol = parseInt(document.getElementById('vol-slider').value);
+
+  // Mute all
+  FEEDS.forEach((_, i) => {
+    if (players[i] && players[i].mute) players[i].mute();
+    document.getElementById(`audio-btn-${i}`)?.classList.remove('active');
+    document.getElementById(`feed-cell-${i}`)?.classList.remove('audio-active');
+  });
+
+  document.getElementById('mute-all-btn')?.classList.remove('active');
+
+  // Unmute selected
+  activeAudio = idx;
+  if (players[idx] && players[idx].unMute) {
+    players[idx].unMute();
+    players[idx].setVolume(vol);
+  }
+
+  document.getElementById(`audio-btn-${idx}`)?.classList.add('active');
+  document.getElementById(`feed-cell-${idx}`)?.classList.add('audio-active');
+}
+
+function muteAll() {
+  FEEDS.forEach((_, i) => {
+    if (players[i] && players[i].mute) players[i].mute();
+    document.getElementById(`audio-btn-${i}`)?.classList.remove('active');
+    document.getElementById(`feed-cell-${i}`)?.classList.remove('audio-active');
+  });
+  document.getElementById('mute-all-btn')?.classList.add('active');
+  activeAudio = -1;
+}
+
+// Volume slider
+document.addEventListener('DOMContentLoaded', () => {
+  const slider = document.getElementById('vol-slider');
+  const display = document.getElementById('vol-display');
+  slider.addEventListener('input', () => {
+    const v = parseInt(slider.value);
+    display.textContent = v + '%';
+    if (activeAudio >= 0 && players[activeAudio] && players[activeAudio].setVolume) {
+      players[activeAudio].setVolume(v);
+    }
+  });
+});
+
+// ════════════════════════════════════════
+//  CLOCKS
+// ════════════════════════════════════════
+const LAUNCH_TIME = new Date('2026-04-01T22:24:00Z'); // 18:24 EDT = 22:24 UTC
+
+function updateClocks() {
+  const now = new Date();
+  const diff = LAUNCH_TIME - now;
+
+  // Mission clock
+  const clockEl = document.getElementById('mission-clock');
+  const statusEl = document.getElementById('status-val');
+
+  if (diff > 0) {
+    const h = Math.floor(diff / 3600000);
+    const m = Math.floor((diff % 3600000) / 60000);
+    const s = Math.floor((diff % 60000) / 1000);
+    clockEl.textContent = `T-${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+    statusEl.textContent = 'T-MINUS';
+    statusEl.style.color = 'var(--warn)';
+  } else {
+    const elapsed = Math.abs(diff);
+    const h = Math.floor(elapsed / 3600000);
+    const m = Math.floor((elapsed % 3600000) / 60000);
+    const s = Math.floor((elapsed % 60000) / 1000);
+    clockEl.textContent = `T+${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+    statusEl.textContent = 'MISSION';
+    statusEl.style.color = 'var(--green)';
+  }
+
+  // Footer local time (CDT)
+  const footerEl = document.getElementById('footer-time');
+  const cdt = now.toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  footerEl.textContent = `${cdt} CDT`;
+}
+
+// ════════════════════════════════════════
+//  INIT
+// ════════════════════════════════════════
+buildStages();
+buildGrid();
+setInterval(updateClocks, 1000);
+updateClocks();
+
+// Load YouTube IFrame API
+const tag = document.createElement('script');
+tag.src = 'https://www.youtube.com/iframe_api';
+document.head.appendChild(tag);
+</script>
+</body>
+</html>
